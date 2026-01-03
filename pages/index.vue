@@ -1,0 +1,686 @@
+<script setup lang="ts">
+const { data: session, signOut } = process.client ? useAuth() : { data: ref(null), signOut: () => {} }
+
+// State
+const selectedProjectId = ref<number | null>(null);
+const selectedTeamId = ref<number | null>(null);
+const showNewProjectModal = ref(false);
+const showNewTeamModal = ref(false);
+const newProjectName = ref('');
+const newTeamName = ref('');
+
+// Form state
+const newTodoText = ref('');
+const newAssignee = ref('');
+const newPriority = ref('medium');
+const newTags = ref('');
+
+const priorityOptions = ['low', 'medium', 'high'];
+const columns = [
+  { id: 'todo', label: 'To Do', color: 'slate' },
+  { id: 'in-progress', label: 'In Progress', color: 'blue' },
+  { id: 'review', label: 'Review', color: 'amber' },
+  { id: 'done', label: 'Done', color: 'green' }
+];
+
+// Fetch data
+const { data: projects, refresh: refreshProjects } = await useFetch('/api/projects');
+const { data: teams, refresh: refreshTeams } = await useFetch(() => 
+  selectedProjectId.value ? `/api/teams?project_id=${selectedProjectId.value}` : '/api/teams'
+);
+const { data: todos, refresh: refreshTodos } = await useFetch(() => 
+  selectedTeamId.value ? `/api/todos?team_id=${selectedTeamId.value}` : '/api/todos'
+);
+
+// Project actions
+const createProject = async () => {
+  if (!newProjectName.value.trim()) return;
+  await $fetch('/api/projects', { method: 'POST', body: { name: newProjectName.value } });
+  newProjectName.value = '';
+  showNewProjectModal.value = false;
+  refreshProjects();
+};
+
+const selectProject = (id: number) => {
+  selectedProjectId.value = id;
+  selectedTeamId.value = null;
+  refreshTeams();
+};
+
+// Team actions
+const createTeam = async () => {
+  if (!newTeamName.value.trim() || !selectedProjectId.value) return;
+  await $fetch('/api/teams', { method: 'POST', body: { name: newTeamName.value, project_id: selectedProjectId.value } });
+  newTeamName.value = '';
+  showNewTeamModal.value = false;
+  refreshTeams();
+};
+
+const selectTeam = (id: number) => {
+  selectedTeamId.value = id;
+  refreshTodos();
+};
+
+// Todo actions
+const addTodo = async () => {
+  if (!newTodoText.value.trim() || !selectedTeamId.value) return;
+  await $fetch('/api/todos', {
+    method: 'POST',
+    body: { text: newTodoText.value, assignee: newAssignee.value, priority: newPriority.value, tags: newTags.value, team_id: selectedTeamId.value }
+  });
+  newTodoText.value = '';
+  newAssignee.value = '';
+  newTags.value = '';
+  newPriority.value = 'medium';
+  refreshTodos();
+};
+
+const updateStatus = async (id: number, newStatus: string) => {
+  await $fetch(`/api/todos/${id}`, { method: 'PATCH', body: { status: newStatus } });
+  refreshTodos();
+};
+
+const deleteTodo = async (id: number) => {
+  await $fetch(`/api/todos/${id}`, { method: 'DELETE' });
+  refreshTodos();
+};
+
+const getTodosByStatus = (status: string) => todos.value?.filter((t: any) => (t.status || 'todo') === status) || [];
+const getBadgeColor = (p: string) => ({ high: 'error', medium: 'warning', low: 'success' }[p] || 'neutral');
+const selectedProject = computed(() => projects.value?.find((p: any) => p.id === selectedProjectId.value));
+const selectedTeam = computed(() => teams.value?.find((t: any) => t.id === selectedTeamId.value));
+
+const openProjectModal = () => {
+  showNewProjectModal.value = true;
+};
+const openTeamModal = () => {
+  showNewTeamModal.value = true;
+};
+</script>
+
+<template>
+  <div class="app-container">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="logo">
+          <span class="logo-icon">📋</span>
+          <span class="logo-text">TaskBoard</span>
+        </div>
+        <div v-if="session?.user" class="user-info">
+          <img v-if="session.user.image" :src="session.user.image" :alt="session.user.name" class="user-avatar" />
+          <div class="user-details">
+            <div class="user-name">{{ session.user.name }}</div>
+            <button class="logout-btn" @click="signOut">Logout</button>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Projects Section -->
+      <div class="section">
+        <div class="section-header">
+          <span>Projects</span>
+          <button class="add-btn" @click="openProjectModal">+</button>
+        </div>
+        <div class="section-list">
+          <div
+            v-for="project in projects"
+            :key="project.id"
+            @click="selectProject(project.id)"
+            :class="['list-item', { active: selectedProjectId === project.id }]"
+          >
+            <span class="item-dot" style="background: #6366f1"></span>
+            {{ project.name }}
+          </div>
+          <div v-if="!projects?.length" class="empty-text">No projects yet</div>
+        </div>
+      </div>
+      
+      <!-- Teams Section -->
+      <div v-if="selectedProjectId" class="section">
+        <div class="section-header">
+          <span>Teams</span>
+          <button class="add-btn" @click="openTeamModal">+</button>
+        </div>
+        <div class="section-list">
+          <div
+            v-for="team in teams"
+            :key="team.id"
+            @click="selectTeam(team.id)"
+            :class="['list-item', { active: selectedTeamId === team.id }]"
+          >
+            <span class="item-dot" style="background: #8b5cf6"></span>
+            {{ team.name }}
+          </div>
+          <div v-if="!teams?.length" class="empty-text">No teams yet</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <template v-if="selectedTeamId">
+        <header class="page-header">
+          <h1>{{ selectedProject?.name }} <span class="separator">/</span> {{ selectedTeam?.name }}</h1>
+        </header>
+        
+        <!-- Add Task Form -->
+        <div class="task-form">
+          <div class="form-group flex-2">
+            <label>Task Description</label>
+            <input v-model="newTodoText" placeholder="What needs to be done?" class="form-input" @keyup.enter="addTodo" />
+          </div>
+          <div class="form-group">
+            <label>Assignee</label>
+            <input v-model="newAssignee" placeholder="Name" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label>Priority</label>
+            <select v-model="newPriority" class="form-select">
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Tags</label>
+            <input v-model="newTags" placeholder="e.g. backend, ui" class="form-input" />
+          </div>
+          <button class="btn-primary self-end" @click="addTodo">Add Task</button>
+        </div>
+
+        <!-- Kanban Board -->
+        <div class="kanban-board">
+          <div v-for="col in columns" :key="col.id" class="kanban-column">
+            <div class="column-header">
+              <span>{{ col.label }}</span>
+              <span class="count-badge">{{ getTodosByStatus(col.id).length }}</span>
+            </div>
+            <div class="column-cards">
+              <div v-for="card in getTodosByStatus(col.id)" :key="card.id" class="task-card">
+                <div class="card-title">{{ card.text }}</div>
+                <div class="card-badges">
+                  <span :class="['badge', `badge-${card.priority}`]">{{ card.priority }}</span>
+                  <span v-if="card.tags" class="badge badge-neutral">{{ card.tags }}</span>
+                </div>
+                <div class="card-footer">
+                  <span class="assignee-name">{{ card.assignee || 'Unassigned' }}</span>
+                  <div class="card-actions">
+                    <button v-if="col.id !== 'todo'" class="action-btn" @click="updateStatus(card.id, columns[columns.findIndex(c => c.id === col.id) - 1].id)">←</button>
+                    <button class="action-btn action-delete" @click="deleteTodo(card.id)">×</button>
+                    <button v-if="col.id !== 'done'" class="action-btn" @click="updateStatus(card.id, columns[columns.findIndex(c => c.id === col.id) + 1].id)">→</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+      
+      <template v-else>
+        <div class="empty-state">
+          <div class="empty-icon">🎯</div>
+          <h2>Select a Team</h2>
+          <p>Choose a project and team from the sidebar to view tasks</p>
+        </div>
+      </template>
+    </main>
+    
+    <!-- Custom Modal: New Project -->
+    <div v-if="showNewProjectModal" class="modal-overlay" @click.self="showNewProjectModal = false">
+      <div class="modal-content">
+        <h3 class="modal-title">Create New Project</h3>
+        <input v-model="newProjectName" placeholder="Project name" class="form-input" autofocus @keyup.enter="createProject" />
+        <div class="modal-actions">
+          <button class="btn-ghost" @click="showNewProjectModal = false">Cancel</button>
+          <button class="btn-primary" @click="createProject">Create Project</button>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Custom Modal: New Team -->
+    <div v-if="showNewTeamModal" class="modal-overlay" @click.self="showNewTeamModal = false">
+      <div class="modal-content">
+        <h3 class="modal-title">Create New Team</h3>
+        <input v-model="newTeamName" placeholder="Team name (e.g., Mobile Dev, Backend)" class="form-input" autofocus @keyup.enter="createTeam" />
+        <div class="modal-actions">
+          <button class="btn-ghost" @click="showNewTeamModal = false">Cancel</button>
+          <button class="btn-primary" @click="createTeam">Create Team</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.app-container {
+  display: flex;
+  min-height: 100vh;
+  background: #0f172a;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+/* Sidebar */
+.sidebar {
+  width: 280px;
+  background: #1e293b;
+  padding: 1.5rem;
+  border-right: 1px solid #334155;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-header {
+  margin-bottom: 2rem;
+}
+
+.user-info {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #334155;
+}
+
+.user-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid #4f46e5;
+}
+
+.user-details {
+  flex: 1;
+}
+
+.user-name {
+  font-size: 0.875rem;
+  color: #f1f5f9;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.logout-btn {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.logout-btn:hover {
+  color: #f87171;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 2rem;
+}
+
+.logo-icon { font-size: 1.5rem; }
+
+.logo-text {
+  font-size: 1.25rem;
+  font-weight: 700;
+  background: linear-gradient(135deg, #6366f1, #a855f7);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.section { margin-bottom: 1.5rem; }
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.75rem;
+}
+
+.add-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: #334155;
+  color: #94a3b8;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+}
+
+.add-btn:hover {
+  background: #4f46e5;
+  color: white;
+}
+
+.section-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.list-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.list-item:hover { background: #334155; }
+.list-item.active { background: linear-gradient(135deg, #4f46e5, #7c3aed); }
+
+.item-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.empty-text {
+  color: #64748b;
+  font-size: 0.875rem;
+  padding: 0.5rem 0.75rem;
+}
+
+/* Main Content */
+.main-content {
+  flex: 1;
+  padding: 2rem;
+  overflow-x: auto;
+}
+
+.page-header h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  margin-bottom: 1.5rem;
+}
+
+.separator {
+  color: #475569;
+  margin: 0 0.5rem;
+}
+
+.task-form {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 2.5rem;
+  background: #1e293b;
+  padding: 1.5rem;
+  border-radius: 1rem;
+  border: 1px solid #334155;
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex: 1;
+}
+
+.form-group label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+
+.flex-2 { flex: 2; }
+
+.self-end { align-self: flex-end; }
+
+.form-input {
+  padding: 0.75rem 1rem;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 0.5rem;
+  color: #f1f5f9;
+  font-size: 0.875rem;
+}
+
+.form-input:focus {
+  outline: none;
+  border-color: #6366f1;
+}
+
+.task-input { flex: 2; }
+.assignee-input { width: 150px; }
+
+.form-select {
+  padding: 0.75rem 1rem;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 0.5rem;
+  color: #f1f5f9;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.btn-primary {
+  padding: 0.75rem 1.5rem;
+  background: linear-gradient(135deg, #6366f1, #7c3aed);
+  border: none;
+  border-radius: 0.5rem;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
+}
+
+.btn-ghost {
+  padding: 0.75rem 1.5rem;
+  background: transparent;
+  border: 1px solid #334155;
+  border-radius: 0.5rem;
+  color: #94a3b8;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-ghost:hover {
+  background: #334155;
+  color: #f1f5f9;
+}
+
+/* Kanban Board */
+.kanban-board {
+  display: flex;
+  gap: 1.5rem;
+  min-height: 500px;
+}
+
+.kanban-column {
+  flex: 1;
+  min-width: 280px;
+  background: #1e293b;
+  border-radius: 0.75rem;
+  padding: 1rem;
+  border: 1px solid #334155;
+}
+
+.column-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  color: #94a3b8;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.count-badge {
+  background: #334155;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.column-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.task-card {
+  background: #0f172a;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  border: 1px solid #334155;
+  transition: all 0.15s;
+}
+
+.task-card:hover {
+  border-color: #4f46e5;
+  transform: translateY(-2px);
+}
+
+.card-title {
+  font-weight: 500;
+  color: #f1f5f9;
+  margin-bottom: 0.75rem;
+}
+
+.card-badges {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.badge {
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.badge-high { background: #fecaca; color: #dc2626; }
+.badge-medium { background: #fed7aa; color: #ea580c; }
+.badge-low { background: #bbf7d0; color: #16a34a; }
+.badge-neutral { background: #e2e8f0; color: #475569; }
+
+.card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 0.75rem;
+  border-top: 1px solid #334155;
+}
+
+.assignee-name {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.card-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.action-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  background: #334155;
+  color: #94a3b8;
+  border: none;
+  cursor: pointer;
+  font-size: 0.875rem;
+  transition: all 0.15s;
+}
+
+.action-btn:hover {
+  background: #4f46e5;
+  color: white;
+}
+
+.action-delete:hover {
+  background: #dc2626;
+}
+
+/* Empty State */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #64748b;
+  text-align: center;
+}
+
+.empty-icon {
+  font-size: 4rem;
+  margin-bottom: 1rem;
+}
+
+.empty-state h2 {
+  font-size: 1.5rem;
+  color: #e2e8f0;
+  margin-bottom: 0.5rem;
+}
+
+/* Modal */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.modal-content {
+  background: #1e293b;
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  width: 100%;
+  max-width: 400px;
+  border: 1px solid #334155;
+}
+
+.modal-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  margin-bottom: 1rem;
+}
+
+.modal-content .form-input {
+  width: 100%;
+  margin-bottom: 1rem;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+</style>
