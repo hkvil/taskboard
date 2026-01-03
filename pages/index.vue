@@ -31,6 +31,8 @@ const { data: teams, refresh: refreshTeams } = await useFetch(() =>
 const { data: todos, refresh: refreshTodos } = await useFetch(() => 
   selectedTeamId.value ? `/api/todos?team_id=${selectedTeamId.value}` : '/api/todos'
 );
+const { data: users } = await useFetch('/api/users');
+console.log('Users:', users.value);
 
 // Project actions
 const createProject = async () => {
@@ -66,10 +68,16 @@ const addTodo = async () => {
   if (!newTodoText.value.trim() || !selectedTeamId.value) return;
   await $fetch('/api/todos', {
     method: 'POST',
-    body: { text: newTodoText.value, assignee: newAssignee.value, priority: newPriority.value, tags: newTags.value, team_id: selectedTeamId.value }
+    body: { 
+      text: newTodoText.value, 
+      assignee: newAssignee.value?.name || newAssignee.value?.email || newAssignee.value, // Handle object or string
+      priority: newPriority.value, 
+      tags: newTags.value, 
+      team_id: selectedTeamId.value 
+    }
   });
   newTodoText.value = '';
-  newAssignee.value = '';
+  newAssignee.value = ''; // Reset
   newTags.value = '';
   newPriority.value = 'medium';
   refreshTodos();
@@ -89,6 +97,12 @@ const getTodosByStatus = (status: string) => todos.value?.filter((t: any) => (t.
 const getBadgeColor = (p: string) => ({ high: 'error', medium: 'warning', low: 'success' }[p] || 'neutral');
 const selectedProject = computed(() => projects.value?.find((p: any) => p.id === selectedProjectId.value));
 const selectedTeam = computed(() => teams.value?.find((t: any) => t.id === selectedTeamId.value));
+const formattedUsers = computed(() => {
+  return (users.value || []).map((u: any) => ({
+    ...u,
+    label: u.name || u.email || 'Unknown User'
+  }));
+});
 
 const openProjectModal = () => {
   showNewProjectModal.value = true;
@@ -172,7 +186,12 @@ const openTeamModal = () => {
           </div>
           <div class="form-group">
             <label>Assignee</label>
-            <input v-model="newAssignee" placeholder="Name" class="form-input" />
+            <select v-model="newAssignee" class="form-select">
+              <option value="" disabled>Select Assignee</option>
+              <option v-for="user in formattedUsers" :key="user.id" :value="user">
+                {{ user.label }}
+              </option>
+            </select>
           </div>
           <div class="form-group">
             <label>Priority</label>
