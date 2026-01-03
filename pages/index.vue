@@ -6,6 +6,11 @@ const selectedProjectId = ref<number | null>(null);
 const selectedTeamId = ref<number | null>(null);
 const showNewProjectModal = ref(false);
 const showNewTeamModal = ref(false);
+const showProjectMembersModal = ref(false);
+const showTeamMembersModal = ref(false);
+const projectMembers = ref<any[]>([]);
+const teamMembers = ref<any[]>([]);
+const newMemberId = ref<string>('');
 const newProjectName = ref('');
 const newTeamName = ref('');
 
@@ -43,6 +48,44 @@ const createProject = async () => {
   refreshProjects();
 };
 
+const fetchProjectMembers = async (id: number) => {
+  const members = await $fetch(`/api/projects/${id}/members`);
+  projectMembers.value = members || [];
+};
+
+const openProjectMembersModal = async (id: number) => {
+  await fetchProjectMembers(id);
+  showProjectMembersModal.value = true;
+};
+
+const addProjectMember = async () => {
+    if (!newMemberId.value || !selectedProjectId.value) return;
+    try {
+        await $fetch(`/api/projects/${selectedProjectId.value}/members`, {
+            method: 'POST',
+            body: { userId: newMemberId.value }
+        });
+        await fetchProjectMembers(selectedProjectId.value);
+        newMemberId.value = '';
+    } catch (e) {
+        alert(e.data?.statusMessage || 'Failed to add member');
+    }
+};
+
+const removeProjectMember = async (userId: string) => {
+    if (!selectedProjectId.value) return;
+    if (!confirm('Are you sure you want to remove this member?')) return;
+    try {
+        await $fetch(`/api/projects/${selectedProjectId.value}/members`, {
+            method: 'DELETE',
+            body: { userId }
+        });
+        await fetchProjectMembers(selectedProjectId.value);
+    } catch (e) {
+        alert(e.data?.statusMessage || 'Failed to remove member');
+    }
+};
+
 const selectProject = (id: number) => {
   selectedProjectId.value = id;
   selectedTeamId.value = null;
@@ -56,6 +99,44 @@ const createTeam = async () => {
   newTeamName.value = '';
   showNewTeamModal.value = false;
   refreshTeams();
+};
+
+const fetchTeamMembers = async (id: number) => {
+  const members = await $fetch(`/api/teams/${id}/members`);
+  teamMembers.value = members || [];
+};
+
+const openTeamMembersModal = async (id: number) => {
+  await fetchTeamMembers(id);
+  showTeamMembersModal.value = true;
+};
+
+const addTeamMember = async () => {
+    if (!newMemberId.value || !selectedTeamId.value) return;
+    try {
+        await $fetch(`/api/teams/${selectedTeamId.value}/members`, {
+            method: 'POST',
+            body: { userId: newMemberId.value }
+        });
+        await fetchTeamMembers(selectedTeamId.value);
+        newMemberId.value = '';
+    } catch (e) {
+        alert(e.data?.statusMessage || 'Failed to add member');
+    }
+};
+
+const removeTeamMember = async (userId: string) => {
+    if (!selectedTeamId.value) return;
+    if (!confirm('Are you sure you want to remove this member?')) return;
+    try {
+        await $fetch(`/api/teams/${selectedTeamId.value}/members`, {
+            method: 'DELETE',
+            body: { userId }
+        });
+        await fetchTeamMembers(selectedTeamId.value);
+    } catch (e) {
+        alert(e.data?.statusMessage || 'Failed to remove member');
+    }
 };
 
 const selectTeam = (id: number) => {
@@ -134,7 +215,10 @@ const openTeamModal = () => {
       <div class="section">
         <div class="section-header">
           <span>Projects</span>
-          <button class="add-btn" @click="openProjectModal">+</button>
+          <div class="header-actions">
+            <button v-if="selectedProjectId" class="icon-btn" @click.stop="openProjectMembersModal(selectedProjectId)">👥</button>
+            <button class="add-btn" @click="openProjectModal">+</button>
+          </div>
         </div>
         <div class="section-list">
           <div
@@ -154,7 +238,10 @@ const openTeamModal = () => {
       <div v-if="selectedProjectId" class="section">
         <div class="section-header">
           <span>Teams</span>
-          <button class="add-btn" @click="openTeamModal">+</button>
+          <div class="header-actions">
+            <button v-if="selectedTeamId" class="icon-btn" @click.stop="openTeamMembersModal(selectedTeamId)">👥</button>
+            <button class="add-btn" @click="openTeamModal">+</button>
+          </div>
         </div>
         <div class="section-list">
           <div
@@ -268,6 +355,77 @@ const openTeamModal = () => {
         </div>
       </div>
     </div>
+
+    <!-- Custom Modal: Project Members -->
+    <div v-if="showProjectMembersModal" class="modal-overlay" @click.self="showProjectMembersModal = false">
+      <div class="modal-content">
+        <h3 class="modal-title">Project Members</h3>
+        
+        <div class="members-list">
+          <div v-for="member in projectMembers" :key="member.id" class="member-item">
+            <div class="member-info">
+               <img v-if="member.user.image" :src="member.user.image" class="w-6 h-6 rounded-full mr-2" />
+               <span>{{ member.user.name || member.user.email }}</span>
+               <span class="badgex badge-neutral ml-2">{{ member.role }}</span>
+            </div>
+            <button class="btn-sm-danger" @click="removeProjectMember(member.user.id)">Remove</button>
+          </div>
+          <div v-if="!projectMembers.length" class="text-sm text-gray-500 mb-4">No members yet.</div>
+        </div>
+
+        <div class="add-member-section mt-4 pt-4 border-t border-slate-700">
+            <h4 class="text-sm font-bold text-slate-400 mb-2">Add Member</h4>
+            <div class="flex gap-2">
+                <select v-model="newMemberId" class="form-select flex-1">
+                    <option value="" disabled>Select User</option>
+                    <option v-for="user in formattedUsers" :key="user.id" :value="user.id">
+                        {{ user.label }}
+                    </option>
+                </select>
+                <button class="btn-primary" @click="addProjectMember">Add</button>
+            </div>
+        </div>
+
+        <div class="modal-actions mt-6">
+          <button class="btn-ghost" @click="showProjectMembersModal = false">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Custom Modal: Team Members -->
+    <div v-if="showTeamMembersModal" class="modal-overlay" @click.self="showTeamMembersModal = false">
+      <div class="modal-content">
+        <h3 class="modal-title">Team Members</h3>
+        
+        <div class="members-list">
+          <div v-for="member in teamMembers" :key="member.id" class="member-item">
+             <div class="member-info">
+               <img v-if="member.user.image" :src="member.user.image" class="w-6 h-6 rounded-full mr-2" />
+               <span>{{ member.user.name || member.user.email }}</span>
+            </div>
+            <button class="btn-sm-danger" @click="removeTeamMember(member.user.id)">Remove</button>
+          </div>
+           <div v-if="!teamMembers.length" class="text-sm text-gray-500 mb-4">No members yet.</div>
+        </div>
+
+         <div class="add-member-section mt-4 pt-4 border-t border-slate-700">
+            <h4 class="text-sm font-bold text-slate-400 mb-2">Add Member</h4>
+            <div class="flex gap-2">
+                <select v-model="newMemberId" class="form-select flex-1">
+                    <option value="" disabled>Select User</option>
+                    <option v-for="user in formattedUsers" :key="user.id" :value="user.id">
+                        {{ user.label }}
+                    </option>
+                </select>
+                <button class="btn-primary" @click="addTeamMember">Add</button>
+            </div>
+        </div>
+
+        <div class="modal-actions mt-6">
+          <button class="btn-ghost" @click="showTeamMembersModal = false">Close</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -364,6 +522,22 @@ const openTeamModal = () => {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-bottom: 0.75rem;
+}
+
+
+
+.icon-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  padding: 0;
+  opacity: 0.5;
+  transition: opacity 0.2s;
+}
+
+.icon-btn:hover {
+  opacity: 1;
 }
 
 .add-btn {
@@ -701,5 +875,71 @@ const openTeamModal = () => {
   display: flex;
   justify-content: flex-end;
   gap: 0.75rem;
+}
+
+.members-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.member-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #0f172a;
+    padding: 0.5rem;
+    border-radius: 0.375rem;
+}
+
+.member-info {
+    display: flex;
+    align-items: center;
+    font-size: 0.875rem;
+    color: #f1f5f9;
+}
+
+.btn-sm-danger {
+    font-size: 0.75rem;
+    color: #f87171;
+    background: none;
+    border: 1px solid #334155;
+    padding: 0.25rem 0.5rem;
+    border-radius: 0.25rem;
+    cursor: pointer;
+}
+
+.btn-sm-danger:hover {
+    background: #f87171;
+    color: white;
+    border-color: #f87171;
+}
+
+.mt-4 { margin-top: 1rem; }
+.pt-4 { padding-top: 1rem; }
+.mb-2 { margin-bottom: 0.5rem; }
+.mb-4 { margin-bottom: 1rem; }
+.mt-6 { margin-top: 1.5rem; }
+.ml-2 { margin-left: 0.5rem; }
+.mr-2 { margin-right: 0.5rem; }
+.gap-2 { gap: 0.5rem; }
+.flex { display: flex; }
+.flex-1 { flex: 1; }
+.text-sm { font-size: 0.875rem; }
+.font-bold { font-weight: 700; }
+.text-slate-400 { color: #94a3b8; }
+.text-gray-500 { color: #64748b; }
+.border-t { border-top-width: 1px; }
+.border-slate-700 { border-color: #334155; }
+.w-6 { width: 1.5rem; }
+.h-6 { height: 1.5rem; }
+.rounded-full { border-radius: 9999px; }
+
+.header-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
 }
 </style>
