@@ -111,6 +111,7 @@ model Todo {
   tags      String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt @default(now())
+  dueDate   DateTime?
   teamId    Int?
   team      Team?    @relation(fields: [teamId], references: [id], onDelete: Cascade)
   comments  Comment[]

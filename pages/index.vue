@@ -36,6 +36,7 @@ const newTodoText = ref('');
 const newAssignee = ref<any>('');
 const newPriority = ref('medium');
 const newTags = ref('');
+const newDueDate = ref('');
 
 const priorityOptions = ['low', 'medium', 'high'];
 const columns = [
@@ -267,23 +268,25 @@ const selectTeam = (id: number) => {
 // Todo actions
 const addTodo = async () => {
   if (!newTodoText.value.trim() || !selectedTeamId.value) return;
-  await withLoading(async () => {
+    await withLoading(async () => {
       await $fetch('/api/todos', {
         method: 'POST',
-        body: { 
-          text: newTodoText.value, 
-          assignee: newAssignee.value?.name || newAssignee.value?.email || newAssignee.value, // Handle object or string
-          priority: newPriority.value, 
-          tags: newTags.value, 
-          team_id: selectedTeamId.value 
+        body: {
+          text: newTodoText.value,
+          assignee: newAssignee.value?.id, // Send ID, not object
+          priority: newPriority.value,
+          tags: newTags.value,
+          dueDate: newDueDate.value,
+          team_id: selectedTeamId.value
         }
       });
       newTodoText.value = '';
-      newAssignee.value = ''; // Reset
-      newTags.value = '';
+      newAssignee.value = '';
       newPriority.value = 'medium';
-      refreshTodos();
-  });
+      newTags.value = '';
+      newDueDate.value = '';
+      await refreshTodos();
+    });
 };
 
 const updateStatus = async (id: number, newStatus: string) => {
@@ -328,11 +331,32 @@ const selectedTodo = ref<any>(null);
 const todoComments = ref<any[]>([]);
 const newCommentText = ref('');
 const showTodoModal = ref(false);
+const editDueDate = ref('');
 
 const openTodoModal = async (todo: any) => {
     selectedTodo.value = todo;
+    // selectedTodo.dueDate is ISO string, input type=date needs YYYY-MM-DD
+    editDueDate.value = todo.dueDate ? new Date(todo.dueDate).toISOString().split('T')[0] : '';
     showTodoModal.value = true;
     await fetchComments(todo.id);
+};
+
+const updateDueDate = async () => {
+    if (!selectedTodo.value) return;
+    await withLoading(async () => {
+        try {
+            await $fetch(`/api/todos/${selectedTodo.value.id}`, {
+                method: 'PATCH',
+                body: { dueDate: editDueDate.value ? new Date(editDueDate.value) : null }
+            });
+            // Update local state
+            selectedTodo.value.dueDate = editDueDate.value;
+            // Also refresh list to show on card
+            await refreshTodos();
+        } catch (e: any) {
+            alert(e.data?.statusMessage || 'Failed to update due date');
+        }
+    });
 };
 
 const fetchComments = async (todoId: number) => {
@@ -506,6 +530,10 @@ const openTeamModal = () => {
             <label>Tags</label>
             <input v-model="newTags" placeholder="e.g. backend, ui" class="form-input" />
           </div>
+          <div class="form-group">
+            <label>Due Date</label>
+            <input type="date" v-model="newDueDate" class="form-input" />
+          </div>
           <button class="btn-primary self-end" @click="addTodo" :disabled="isLoading">
             {{ isLoading ? 'Adding...' : 'Add Task' }}
           </button>
@@ -536,6 +564,9 @@ const openTeamModal = () => {
                    </span>
                    <span class="meta-item text-xs">
                       🕒 {{ formatDate(card.updatedAt || card.createdAt).split(',')[0] }}
+                   </span>
+                   <span v-if="card.dueDate" :class="['meta-item', 'text-xs', new Date(card.dueDate) < new Date() && card.status !== 'done' ? 'text-danger' : '']">
+                      📅 {{ new Date(card.dueDate).toLocaleDateString() }}
                    </span>
                 </div>
                 <div class="card-footer">
@@ -693,13 +724,18 @@ const openTeamModal = () => {
     <div v-if="showTodoModal" class="modal-overlay" @click.self="showTodoModal = false">
       <div class="modal-content modal-lg">
         <div class="modal-header">
-             <h3 class="modal-title">{{ selectedTodo?.text }}</h3>
-             <span class="text-xs text-slate-500">
-                Created: {{ formatDate(selectedTodo?.createdAt) }}
-                <span v-if="selectedTodo?.updatedAt !== selectedTodo?.createdAt" class="ml-2">
-                    (Updated: {{ formatDate(selectedTodo?.updatedAt) }})
-                </span>
-             </span>
+             <div class="flex justify-between items-start">
+                 <div>
+                    <h3 class="modal-title">{{ selectedTodo?.text }}</h3>
+                    <span class="text-xs text-slate-500">
+                        Created: {{ formatDate(selectedTodo?.createdAt) }}
+                    </span>
+                 </div>
+                 <div class="flex flex-col items-end gap-1">
+                    <label class="text-xs text-slate-500 font-bold uppercase">Due Date</label>
+                    <input type="date" v-model="editDueDate" class="form-input py-1 px-2 text-xs w-auto" @change="updateDueDate" />
+                 </div>
+             </div>
         </div>
         
         <div class="comments-section mt-4">

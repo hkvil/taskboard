@@ -15,6 +15,7 @@ export default defineEventHandler(async (event) => {
             priority: body.priority || 'medium',
             status: 'todo',
             tags: body.tags,
+            dueDate: body.dueDate ? new Date(body.dueDate) : null,
             teamId: body.team_id ? parseInt(body.team_id) : null
         }
     });
