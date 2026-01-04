@@ -108,13 +108,20 @@ model Todo {
   assignee  String?
   priority  String   @default("medium")
   status    String   @default("todo")
-  tags      String?
+  tags      Tag[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt @default(now())
   dueDate   DateTime?
   teamId    Int?
   team      Team?    @relation(fields: [teamId], references: [id], onDelete: Cascade)
   comments  Comment[]
+}
+
+model Tag {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  color String @default("blue")
+  todos Todo[]
 }
 
 model Comment {

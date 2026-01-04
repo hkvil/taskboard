@@ -11,6 +11,11 @@ export default defineEventHandler(async (event) => {
     const prisma = useDb();
     return await prisma.todo.update({
         where: { id: parseInt(id) },
-        data: body
+        data: {
+            ...body,
+            tags: body.tags ? {
+                set: body.tags.map((id: number) => ({ id }))
+            } : undefined
+        }
     });
 });

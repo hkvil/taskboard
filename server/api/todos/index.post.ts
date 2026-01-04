@@ -14,7 +14,9 @@ export default defineEventHandler(async (event) => {
             assignee: body.assignee,
             priority: body.priority || 'medium',
             status: 'todo',
-            tags: body.tags,
+            tags: body.tags && body.tags.length > 0 ? {
+                connect: body.tags.map((id: number) => ({ id }))
+            } : undefined,
             dueDate: body.dueDate ? new Date(body.dueDate) : null,
             teamId: body.team_id ? parseInt(body.team_id) : null
         }

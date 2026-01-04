@@ -35,8 +35,41 @@ const withLoading = async (fn: () => Promise<void>) => {
 const newTodoText = ref('');
 const newAssignee = ref<any>('');
 const newPriority = ref('medium');
-const newTags = ref('');
+const newTags = ref<number[]>([]);
 const newDueDate = ref('');
+
+// Filter state
+const searchQuery = ref('');
+const filterAssignee = ref(''); // '' or 'me'
+const filterTag = ref<number | ''>('');
+
+// Profile state
+const showProfileModal = ref(false);
+const profileName = ref('');
+const profileImage = ref('');
+
+const openProfileModal = () => {
+    if (session.value?.user) {
+        profileName.value = session.value.user.name || '';
+        profileImage.value = session.value.user.image || '';
+        showProfileModal.value = true;
+    }
+};
+
+const updateProfile = async () => {
+    await withLoading(async () => {
+        try {
+            await $fetch('/api/users/me', {
+                method: 'PUT',
+                body: { name: profileName.value, image: profileImage.value }
+            });
+            // Force reload to update session info (simplest way for now)
+            location.reload();
+        } catch (e: any) {
+             alert(e.data?.statusMessage || 'Failed to update profile');
+        }
+    });
+};
 
 const priorityOptions = ['low', 'medium', 'high'];
 const columns = [
@@ -51,11 +84,96 @@ const { data: projects, refresh: refreshProjects } = await useFetch('/api/projec
 const { data: teams, refresh: refreshTeams } = await useFetch(() => 
   selectedProjectId.value ? `/api/teams?project_id=${selectedProjectId.value}` : '/api/teams'
 );
-const { data: todos, refresh: refreshTodos } = await useFetch(() => 
-  selectedTeamId.value ? `/api/todos?team_id=${selectedTeamId.value}` : '/api/todos'
-);
+const { data: todos, refresh: refreshTodos } = await useFetch(() => {
+  const params: any = {};
+  if (selectedTeamId.value) params.team_id = selectedTeamId.value;
+  if (searchQuery.value) params.search = searchQuery.value;
+  if (filterAssignee.value === 'me' && session.value?.user?.id) params.assigneeId = session.value.user.id;
+  if (filterTag.value) params.tagId = filterTag.value;
+  
+  // Use URLSearchParams to construct query string properly
+  const queryString = new URLSearchParams(params).toString();
+  return `/api/todos?${queryString}`;
+});
 const { data: users } = await useFetch('/api/users');
+const { data: availableTags, refresh: refreshTags } = await useFetch('/api/tags');
 console.log('Users:', users.value);
+
+// Tag state
+const showNewTagModal = ref(false);
+const newTagName = ref('');
+const newTagColor = ref('blue');
+const pendingTagAction = ref<((tag: any) => void) | null>(null); // Callback after tag is created
+
+const colorOptions = ['blue', 'red', 'green', 'yellow', 'purple', 'pink'];
+
+// Helper for tags
+// ... existing helpers ...
+const getTagById = (id: number) => availableTags.value?.find((t: any) => t.id === id);
+const getTagName = (id: number) => getTagById(id)?.name || 'Unknown';
+const colorDotMap: any = { blue: '🔵', red: '🔴', green: '🟢', yellow: '🟡', purple: '🟣', pink: '🩷' };
+
+const getTagColor = (id: number) => {
+    const colorMap: any = { blue: '#3b82f6', red: '#ef4444', green: '#22c55e', yellow: '#eab308', purple: '#a855f7', pink: '#ec4899' };
+    const tag = getTagById(id);
+    return tag ? (colorMap[tag.color] || '#cbd5e1') : '#cbd5e1';
+};
+
+const getTagColorMap = (): Record<string, string> => ({ blue: '#3b82f6', red: '#ef4444', green: '#22c55e', yellow: '#eab308', purple: '#a855f7', pink: '#ec4899' });
+
+const openNewTagModal = (callback?: (tag: any) => void) => {
+    newTagName.value = '';
+    newTagColor.value = 'blue';
+    pendingTagAction.value = callback || null;
+    showNewTagModal.value = true;
+};
+
+const createTag = async () => {
+    if (!newTagName.value) return;
+    
+    await withLoading(async () => {
+        try {
+            const newTag = await $fetch('/api/tags', {
+                method: 'POST',
+                body: { name: newTagName.value, color: newTagColor.value }
+            });
+            await refreshTags();
+            showNewTagModal.value = false;
+            
+            if (pendingTagAction.value && newTag) {
+                pendingTagAction.value(newTag);
+            }
+        } catch (e: any) {
+            alert(e.data?.statusMessage || 'Failed to create tag');
+        }
+    });
+};
+
+const createNewTag = async () => {
+    openNewTagModal((newTag) => {
+         if (newTag && newTag.id) {
+             newTags.value.push(newTag.id);
+        }
+    });
+};
+
+const addTagToNewTodo = (event: any) => {
+    const val = event.target.value;
+    if (val === 'create') {
+        createNewTag();
+        event.target.value = "";
+        return;
+    }
+    const id = parseInt(val);
+    if (!newTags.value.includes(id)) {
+        newTags.value.push(id);
+    }
+    event.target.value = "";
+};
+
+const removeTagFromNewTodo = (id: number) => {
+    newTags.value = newTags.value.filter(t => t !== id);
+};
 
 // Project actions
 const createProject = async () => {
@@ -283,7 +401,7 @@ const addTodo = async () => {
       newTodoText.value = '';
       newAssignee.value = '';
       newPriority.value = 'medium';
-      newTags.value = '';
+      newTags.value = [];
       newDueDate.value = '';
       await refreshTodos();
     });
@@ -333,32 +451,6 @@ const newCommentText = ref('');
 const showTodoModal = ref(false);
 const editDueDate = ref('');
 
-const openTodoModal = async (todo: any) => {
-    selectedTodo.value = todo;
-    // selectedTodo.dueDate is ISO string, input type=date needs YYYY-MM-DD
-    editDueDate.value = todo.dueDate ? new Date(todo.dueDate).toISOString().split('T')[0] : '';
-    showTodoModal.value = true;
-    await fetchComments(todo.id);
-};
-
-const updateDueDate = async () => {
-    if (!selectedTodo.value) return;
-    await withLoading(async () => {
-        try {
-            await $fetch(`/api/todos/${selectedTodo.value.id}`, {
-                method: 'PATCH',
-                body: { dueDate: editDueDate.value ? new Date(editDueDate.value) : null }
-            });
-            // Update local state
-            selectedTodo.value.dueDate = editDueDate.value;
-            // Also refresh list to show on card
-            await refreshTodos();
-        } catch (e: any) {
-            alert(e.data?.statusMessage || 'Failed to update due date');
-        }
-    });
-};
-
 const fetchComments = async (todoId: number) => {
     const data = await $fetch(`/api/todos/${todoId}/comments`);
     todoComments.value = data || [];
@@ -400,6 +492,80 @@ const formatDate = (dateInfo: string | Date) => {
     return new Date(dateInfo).toLocaleString();
 };
 
+const openTodoModal = async (todo: any) => {
+    selectedTodo.value = todo;
+    // selectedTodo.dueDate is ISO string, input type=date needs YYYY-MM-DD
+    editDueDate.value = todo.dueDate ? new Date(todo.dueDate).toISOString().split('T')[0] : '';
+    showTodoModal.value = true;
+    await fetchComments(todo.id);
+};
+
+const addTagToSelectedTodo = async (event: any) => {
+    const val = event.target.value;
+    if (!selectedTodo.value) return;
+
+    if (val === 'create') {
+        openNewTagModal(async (newTag) => {
+            if (newTag && newTag.id) {
+                 await updateTodoTags([...selectedTodo.value.tags.map((t:any) => t.id), newTag.id]);
+            }
+        });
+        event.target.value = "";
+        return;
+    }
+    // ...
+    
+    const tagId = parseInt(val);
+    const currentTagIds = selectedTodo.value.tags.map((t:any) => t.id);
+    if (!currentTagIds.includes(tagId)) {
+        await updateTodoTags([...currentTagIds, tagId]);
+    }
+    event.target.value = "";
+};
+
+const removeTagFromSelectedTodo = async (tagId: number) => {
+    if (!selectedTodo.value) return;
+    const currentTagIds = selectedTodo.value.tags.map((t:any) => t.id);
+    await updateTodoTags(currentTagIds.filter((id: number) => id !== tagId));
+};
+
+const updateTodoTags = async (newTagIds: number[]) => {
+    await withLoading(async () => {
+        try {
+             await $fetch(`/api/todos/${selectedTodo.value.id}`, {
+                method: 'PATCH',
+                body: { tags: newTagIds }
+            });
+            // Update local state by fetching fresh todo or manually updating
+            // Simple way: refresh all todos to ensure consistency
+             await refreshTodos(); 
+             // Update selectedTodo ref from the refreshed list
+             const updated = todos.value?.find((t: any) => t.id === selectedTodo.value.id);
+             if (updated) selectedTodo.value = updated;
+        } catch (e: any) {
+            alert(e.data?.statusMessage || 'Failed to update tags');
+        }
+    });
+};
+
+const updateDueDate = async () => {
+    if (!selectedTodo.value) return;
+    await withLoading(async () => {
+        try {
+            await $fetch(`/api/todos/${selectedTodo.value.id}`, {
+                method: 'PATCH',
+                body: { dueDate: editDueDate.value ? new Date(editDueDate.value) : null }
+            });
+            // Update local state
+            selectedTodo.value.dueDate = editDueDate.value;
+            // Also refresh list to show on card
+            await refreshTodos();
+        } catch (e: any) {
+            alert(e.data?.statusMessage || 'Failed to update due date');
+        }
+    });
+};
+
 const formattedUsers = computed(() => {
   return (users.value || []).map((u: any) => ({
     ...u,
@@ -427,11 +593,14 @@ const openTeamModal = () => {
           <span class="logo-icon">📋</span>
           <span class="logo-text">TaskBoard</span>
         </div>
-        <div v-if="session?.user" class="user-info">
-          <img v-if="session.user.image" :src="session.user.image" :alt="session.user.name" class="user-avatar" />
-          <div class="user-details">
+        <div v-if="session?.user" class="user-profile">
+          <img :src="session.user.image || 'https://ui-avatars.com/api/?name=' + session.user.name" class="avatar" />
+          <div class="user-info">
             <div class="user-name">{{ session.user.name }}</div>
-            <button class="logout-btn" @click="signOut">Logout</button>
+            <div class="flex gap-2">
+                 <button class="logout-btn text-xs" @click="openProfileModal">Settings</button>
+                 <button class="logout-btn text-xs" @click="signOut">Logout</button>
+            </div>
           </div>
         </div>
       </div>
@@ -499,8 +668,25 @@ const openTeamModal = () => {
     <!-- Main Content -->
     <main class="main-content">
       <template v-if="selectedTeamId">
-        <header class="page-header">
-          <h1>{{ selectedProject?.name }} <span class="separator">/</span> {{ selectedTeam?.name }}</h1>
+        <header class="page-header flex flex-col items-start gap-4 mb-6">
+           <div class="flex items-center gap-2">
+              <h1>{{ selectedProject?.name }} <span class="separator">/</span> {{ selectedTeam?.name }}</h1>
+           </div>
+           
+           <!-- Filter Toolbar -->
+           <div class="filter-toolbar flex flex-wrap gap-4 items-center bg-slate-800 p-3 rounded-lg w-full">
+                <input v-model="searchQuery" placeholder="🔍 Search tasks..." class="form-input text-sm py-1" />
+                
+                <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none">
+                    <input type="checkbox" :checked="filterAssignee === 'me'" @change="filterAssignee = filterAssignee === 'me' ? '' : 'me'" />
+                    My Tasks
+                </label>
+
+                <select v-model="filterTag" class="form-select text-sm py-1 w-auto">
+                    <option value="">All Tags</option>
+                    <option v-for="tag in availableTags" :key="tag.id" :value="tag.id">{{ tag.name }}</option>
+                </select>
+           </div>
         </header>
         
         <!-- Add Task Form -->
@@ -528,7 +714,15 @@ const openTeamModal = () => {
           </div>
           <div class="form-group">
             <label>Tags</label>
-            <input v-model="newTags" placeholder="e.g. backend, ui" class="form-input" />
+            <div class="tags-input-container">
+                <select @change="addTagToNewTodo" class="form-select w-full">
+                    <option value="" selected disabled>Add Tag...</option>
+                    <option v-for="tag in availableTags" :key="tag.id" :value="tag.id">
+                        {{ colorDotMap[tag.color] || '⚪' }} {{ tag.name }}
+                    </option>
+                    <option value="create">+ Create New Tag</option>
+                </select>
+            </div>
           </div>
           <div class="form-group">
             <label>Due Date</label>
@@ -554,9 +748,11 @@ const openTeamModal = () => {
                    @dragstart="onDragStart($event, card.id)"
                    @click="openTodoModal(card)">
                 <div class="card-title">{{ card.text }}</div>
-                <div class="card-badges">
+                <div class="card-badges flex-wrap">
                   <span :class="['badge', `badge-${card.priority}`]">{{ card.priority }}</span>
-                  <span v-if="card.tags" class="badge badge-neutral">{{ card.tags }}</span>
+                  <span v-for="tag in card.tags" :key="tag.id" class="badge" :style="{ backgroundColor: getTagColor(tag.id), color: 'white' }">
+                    {{ colorDotMap[tag.color] }} {{ tag.name }}
+                  </span>
                 </div>
                 <div class="card-meta">
                    <span v-if="card._count?.comments" class="meta-item">
@@ -612,7 +808,7 @@ const openTeamModal = () => {
         <div class="modal-actions">
           <button class="btn-ghost" @click="showNewTeamModal = false" :disabled="isLoading">Cancel</button>
           <button class="btn-primary" @click="createTeam" :disabled="isLoading">
-             {{ isLoading ? 'Creating...' : 'Create Team' }}
+             {{ isLoading ? 'Adding...' : 'Add Team' }}
           </button>
         </div>
       </div>
@@ -738,6 +934,21 @@ const openTeamModal = () => {
              </div>
         </div>
         
+        <div class="modal-tags mt-4 border-b border-slate-700 pb-4">
+             <h4 class="text-sm font-bold text-slate-400 mb-2">Tags</h4>
+             <div class="flex flex-wrap gap-2 mb-2">
+                <span v-for="tag in selectedTodo?.tags" :key="tag.id" class="badge" :style="{ backgroundColor: getTagColor(tag.id), color: 'white' }">
+                    {{ tag.name }}
+                    <button @click="removeTagFromSelectedTodo(tag.id)" class="ml-1 hover:text-red-200">×</button>
+                </span>
+             </div>
+             <select @change="addTagToSelectedTodo" class="form-select text-xs w-auto">
+                    <option value="" selected disabled>+ Add Tag...</option>
+                    <option v-for="tag in availableTags" :key="tag.id" :value="tag.id">{{ tag.name }}</option>
+                    <option value="create">+ Create New Tag</option>
+            </select>
+        </div>
+
         <div class="comments-section mt-4">
             <h4 class="text-sm font-bold text-slate-400 mb-2">Comments</h4>
             <div class="comments-list">
@@ -765,6 +976,53 @@ const openTeamModal = () => {
 
         <div class="modal-actions mt-6">
           <button class="btn-ghost" @click="showTodoModal = false">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showProfileModal" class="modal-overlay" @click.self="showProfileModal = false">
+      <div class="modal-content">
+        <h3 class="modal-title">Edit Profile</h3>
+        <div class="modal-body">
+             <div class="form-group">
+                <label>Name</label>
+                <input v-model="profileName" class="form-input" />
+             </div>
+             <div class="form-group">
+                <label>Avatar URL</label>
+                <input v-model="profileImage" class="form-input" placeholder="https://..." />
+             </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-ghost" @click="showProfileModal = false">Cancel</button>
+          <button class="btn-primary" @click="updateProfile" :disabled="isLoading">Save & Reload</button>
+        </div>
+      </div>
+    </div>
+    
+    <!-- New Tag Modal -->
+    <div v-if="showNewTagModal" class="modal-overlay" @click.self="showNewTagModal = false">
+      <div class="modal-content">
+        <h3 class="modal-title">Create New Tag</h3>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>Tag Name</label>
+                <input v-model="newTagName" class="form-input" placeholder="e.g. Bug, Feature" @keyup.enter="createTag"/>
+            </div>
+            <div class="form-group">
+                <label>Color</label>
+                <div class="flex gap-2 flex-wrap">
+                    <button v-for="color in colorOptions" :key="color" 
+                        :class="['w-6 h-6 rounded-full border-2', newTagColor === color ? 'border-white' : 'border-transparent']"
+                        :style="{ backgroundColor: getTagColorMap()[color] }"
+                        @click="newTagColor = color">
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-ghost" @click="showNewTagModal = false">Cancel</button>
+          <button class="btn-primary" @click="createTag" :disabled="isLoading">Create Tag</button>
         </div>
       </div>
     </div>
@@ -1417,5 +1675,9 @@ const openTeamModal = () => {
 button:disabled {
     opacity: 0.7;
     cursor: not-allowed;
+}
+
+.tags-input-container {
+    width: 100%;
 }
 </style>

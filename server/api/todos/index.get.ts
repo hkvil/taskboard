@@ -8,6 +8,15 @@ export default defineEventHandler(async (event) => {
     if (query.team_id) {
         where.teamId = parseInt(query.team_id as string);
     }
+    if (query.search) {
+        where.text = { contains: query.search as string, mode: 'insensitive' };
+    }
+    if (query.assigneeId) {
+        where.assignee = query.assigneeId as string;
+    }
+    if (query.tagId) {
+        where.tags = { some: { id: parseInt(query.tagId as string) } };
+    }
 
     return await prisma.todo.findMany({
         where,
@@ -15,7 +24,8 @@ export default defineEventHandler(async (event) => {
         include: {
             _count: {
                 select: { comments: true }
-            }
+            },
+            tags: true
         }
     });
 });
