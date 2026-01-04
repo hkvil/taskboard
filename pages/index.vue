@@ -788,7 +788,10 @@ const openTeamModal = () => {
 .main-content {
   flex: 1;
   padding: 2rem;
-  overflow-x: auto;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .page-header h1 {
@@ -896,7 +899,10 @@ const openTeamModal = () => {
 .kanban-board {
   display: flex;
   gap: 1.5rem;
-  min-height: 500px;
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  padding-bottom: 0.5rem;
 }
 
 .kanban-column {
@@ -906,6 +912,9 @@ const openTeamModal = () => {
   border-radius: 0.75rem;
   padding: 1rem;
   border: 1px solid #334155;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
 }
 
 .column-header {
@@ -930,6 +939,10 @@ const openTeamModal = () => {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 0.5rem;
 }
 
 .task-card {
