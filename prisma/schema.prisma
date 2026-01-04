@@ -22,6 +22,7 @@ model User {
   // User relations
   projectMembers ProjectMember[]
   teamMembers    TeamMember[]
+  comments       Comment[]
 }
 
 model Account {
@@ -109,6 +110,18 @@ model Todo {
   status    String   @default("todo")
   tags      String?
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt @default(now())
   teamId    Int?
   team      Team?    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  comments  Comment[]
+}
+
+model Comment {
+  id        Int      @id @default(autoincrement())
+  text      String
+  createdAt DateTime @default(now())
+  todoId    Int
+  todo      Todo     @relation(fields: [todoId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

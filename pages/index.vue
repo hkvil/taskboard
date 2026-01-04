@@ -323,6 +323,59 @@ const onDrop = async (event: DragEvent, status: string) => {
   draggedTaskId.value = null;
 };
 
+// Task Detail Modal
+const selectedTodo = ref<any>(null);
+const todoComments = ref<any[]>([]);
+const newCommentText = ref('');
+const showTodoModal = ref(false);
+
+const openTodoModal = async (todo: any) => {
+    selectedTodo.value = todo;
+    showTodoModal.value = true;
+    await fetchComments(todo.id);
+};
+
+const fetchComments = async (todoId: number) => {
+    const data = await $fetch(`/api/todos/${todoId}/comments`);
+    todoComments.value = data || [];
+};
+
+const addComment = async () => {
+    if (!newCommentText.value.trim() || !selectedTodo.value) return;
+    await withLoading(async () => {
+        try {
+            await $fetch(`/api/todos/${selectedTodo.value.id}/comments`, {
+                method: 'POST',
+                body: { text: newCommentText.value }
+            });
+            newCommentText.value = '';
+            await fetchComments(selectedTodo.value.id);
+        } catch (e: any) {
+             alert(e.data?.statusMessage || 'Failed to add comment');
+        }
+    });
+};
+
+const deleteComment = async (commentId: number) => {
+    if (!selectedTodo.value) return;
+    if(!confirm('Delete comment?')) return;
+    await withLoading(async () => {
+        try {
+            await $fetch(`/api/todos/${selectedTodo.value.id}/comments/${commentId}`, {
+                method: 'DELETE'
+            });
+            await fetchComments(selectedTodo.value.id);
+        } catch (e: any) {
+             alert(e.data?.statusMessage || 'Failed to delete comment');
+        }
+    });
+};
+
+const formatDate = (dateInfo: string | Date) => {
+    if(!dateInfo) return '';
+    return new Date(dateInfo).toLocaleString();
+};
+
 const formattedUsers = computed(() => {
   return (users.value || []).map((u: any) => ({
     ...u,
@@ -470,11 +523,20 @@ const openTeamModal = () => {
             <div class="column-cards">
               <div v-for="card in getTodosByStatus(col.id)" :key="card.id" class="task-card"
                    draggable="true"
-                   @dragstart="onDragStart($event, card.id)">
+                   @dragstart="onDragStart($event, card.id)"
+                   @click="openTodoModal(card)">
                 <div class="card-title">{{ card.text }}</div>
                 <div class="card-badges">
                   <span :class="['badge', `badge-${card.priority}`]">{{ card.priority }}</span>
                   <span v-if="card.tags" class="badge badge-neutral">{{ card.tags }}</span>
+                </div>
+                <div class="card-meta">
+                   <span v-if="card._count?.comments" class="meta-item">
+                      💬 {{ card._count.comments }}
+                   </span>
+                   <span class="meta-item text-xs">
+                      🕒 {{ formatDate(card.updatedAt || card.createdAt).split(',')[0] }}
+                   </span>
                 </div>
                 <div class="card-footer">
                   <span class="assignee-name">{{ card.assignee || 'Unassigned' }}</span>
@@ -623,6 +685,50 @@ const openTeamModal = () => {
           <button class="btn-primary" @click="updateTeam" :disabled="isLoading">
              {{ isLoading ? 'Saving...' : 'Save Changes' }}
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Custom Modal: Task Detail -->
+    <div v-if="showTodoModal" class="modal-overlay" @click.self="showTodoModal = false">
+      <div class="modal-content modal-lg">
+        <div class="modal-header">
+             <h3 class="modal-title">{{ selectedTodo?.text }}</h3>
+             <span class="text-xs text-slate-500">
+                Created: {{ formatDate(selectedTodo?.createdAt) }}
+                <span v-if="selectedTodo?.updatedAt !== selectedTodo?.createdAt" class="ml-2">
+                    (Updated: {{ formatDate(selectedTodo?.updatedAt) }})
+                </span>
+             </span>
+        </div>
+        
+        <div class="comments-section mt-4">
+            <h4 class="text-sm font-bold text-slate-400 mb-2">Comments</h4>
+            <div class="comments-list">
+                <div v-for="comment in todoComments" :key="comment.id" class="comment-item">
+                    <div class="comment-header">
+                        <div class="flex items-center gap-2">
+                             <img v-if="comment.user?.image" :src="comment.user.image" class="w-6 h-6 rounded-full" />
+                             <span class="text-xs font-bold text-slate-300">{{ comment.user?.name || 'Unknown' }}</span>
+                             <span class="text-xs text-slate-600">{{ formatDate(comment.createdAt) }}</span>
+                        </div>
+                        <button v-if="comment.userId === session?.user?.id" class="text-xs text-danger hover:underline" @click="deleteComment(comment.id)">Delete</button>
+                    </div>
+                    <div class="comment-body text-sm text-slate-300 mt-1">
+                        {{ comment.text }}
+                    </div>
+                </div>
+                 <div v-if="!todoComments.length" class="text-sm text-gray-500">No comments yet.</div>
+            </div>
+
+            <div class="add-comment mt-4">
+                <textarea v-model="newCommentText" class="form-input w-full" rows="2" placeholder="Write a comment..." @keyup.ctrl.enter="addComment"></textarea>
+                <button class="btn-primary mt-2 btn-sm" @click="addComment" :disabled="isLoading">Post Comment</button>
+            </div>
+        </div>
+
+        <div class="modal-actions mt-6">
+          <button class="btn-ghost" @click="showTodoModal = false">Close</button>
         </div>
       </div>
     </div>
@@ -1005,6 +1111,21 @@ const openTeamModal = () => {
 .badge-low { background: #bbf7d0; color: #16a34a; }
 .badge-neutral { background: #e2e8f0; color: #475569; }
 
+/* Card Metadata */
+.card-meta {
+    display: flex;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+    font-size: 0.75rem;
+    color: #64748b;
+}
+
+.meta-item {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
 .card-footer {
   display: flex;
   justify-content: space-between;
@@ -1096,6 +1217,55 @@ const openTeamModal = () => {
 .modal-content .form-input {
   width: 100%;
   margin-bottom: 1rem;
+}
+
+.modal-content.modal-lg {
+    max-width: 600px;
+}
+
+.modal-header {
+    margin-bottom: 1rem;
+    border-bottom: 1px solid #334155;
+    padding-bottom: 0.5rem;
+}
+
+.text-xs { font-size: 0.75rem; }
+.text-slate-500 { color: #64748b; }
+.text-slate-300 { color: #cbd5e1; }
+.text-slate-600 { color: #475569; }
+.font-bold { font-weight: 700; }
+.w-6 { width: 1.5rem; }
+.h-6 { height: 1.5rem; }
+.rounded-full { border-radius: 9999px; }
+.flex { display: flex; }
+.items-center { align-items: center; }
+.gap-2 { gap: 0.5rem; }
+.hover\:underline:hover { text-decoration: underline; }
+.w-full { width: 100%; }
+.mt-1 { margin-top: 0.25rem; }
+.mt-2 { margin-top: 0.5rem; }
+
+.comments-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    max-height: 300px;
+    overflow-y: auto;
+    margin-bottom: 1rem;
+}
+
+.comment-item {
+    background: #0f172a;
+    padding: 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid #334155;
+}
+
+.comment-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.25rem;
 }
 
 .modal-actions {

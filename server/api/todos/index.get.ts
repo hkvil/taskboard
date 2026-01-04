@@ -11,6 +11,11 @@ export default defineEventHandler(async (event) => {
 
     return await prisma.todo.findMany({
         where,
-        orderBy: { createdAt: 'desc' }
+        orderBy: { createdAt: 'desc' },
+        include: {
+            _count: {
+                select: { comments: true }
+            }
+        }
     });
 });
