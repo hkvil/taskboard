@@ -303,6 +303,26 @@ const deleteTodo = async (id: number) => {
 const getTodosByStatus = (status: string) => todos.value?.filter((t: any) => (t.status || 'todo') === status) || [];
 const getBadgeColor = (p: string) => ({ high: 'error', medium: 'warning', low: 'success' }[p] || 'neutral');
 
+// Drag and Drop
+const draggedTaskId = ref<number | null>(null);
+
+const onDragStart = (event: DragEvent, taskId: number) => {
+  draggedTaskId.value = taskId;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.dropEffect = 'move';
+  }
+};
+
+const onDrop = async (event: DragEvent, status: string) => {
+  const taskId = draggedTaskId.value;
+  if (!taskId) return;
+  
+  // Optimistic update or wait for server? Using existing updateStatus which refreshes
+  await updateStatus(taskId, status);
+  draggedTaskId.value = null;
+};
+
 const formattedUsers = computed(() => {
   return (users.value || []).map((u: any) => ({
     ...u,
@@ -440,13 +460,17 @@ const openTeamModal = () => {
 
         <!-- Kanban Board -->
         <div class="kanban-board">
-          <div v-for="col in columns" :key="col.id" class="kanban-column">
+          <div v-for="col in columns" :key="col.id" class="kanban-column"
+               @dragover.prevent
+               @drop="onDrop($event, col.id)">
             <div class="column-header">
               <span>{{ col.label }}</span>
               <span class="count-badge">{{ getTodosByStatus(col.id).length }}</span>
             </div>
             <div class="column-cards">
-              <div v-for="card in getTodosByStatus(col.id)" :key="card.id" class="task-card">
+              <div v-for="card in getTodosByStatus(col.id)" :key="card.id" class="task-card"
+                   draggable="true"
+                   @dragstart="onDragStart($event, card.id)">
                 <div class="card-title">{{ card.text }}</div>
                 <div class="card-badges">
                   <span :class="['badge', `badge-${card.priority}`]">{{ card.priority }}</span>
@@ -455,9 +479,7 @@ const openTeamModal = () => {
                 <div class="card-footer">
                   <span class="assignee-name">{{ card.assignee || 'Unassigned' }}</span>
                   <div class="card-actions">
-                    <button v-if="col.id !== 'todo'" class="action-btn" @click="updateStatus(card.id, columns[columns.findIndex(c => c.id === col.id) - 1].id)">←</button>
                     <button class="action-btn action-delete" @click="deleteTodo(card.id)">×</button>
-                    <button v-if="col.id !== 'done'" class="action-btn" @click="updateStatus(card.id, columns[columns.findIndex(c => c.id === col.id) + 1].id)">→</button>
                   </div>
                 </div>
               </div>
