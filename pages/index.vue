@@ -13,10 +13,27 @@ const teamMembers = ref<any[]>([]);
 const newMemberId = ref<string>('');
 const newProjectName = ref('');
 const newTeamName = ref('');
+const showEditProjectModal = ref(false);
+const showEditTeamModal = ref(false);
+const editProjectName = ref('');
+const editTeamName = ref('');
+const showConfirmModal = ref(false);
+const confirmMessage = ref('');
+const confirmCallback = ref<(() => void) | null>(null);
+const isLoading = ref(false);
+
+const withLoading = async (fn: () => Promise<void>) => {
+    isLoading.value = true;
+    try {
+        await fn();
+    } finally {
+        isLoading.value = false;
+    }
+};
 
 // Form state
 const newTodoText = ref('');
-const newAssignee = ref('');
+const newAssignee = ref<any>('');
 const newPriority = ref('medium');
 const newTags = ref('');
 
@@ -42,11 +59,93 @@ console.log('Users:', users.value);
 // Project actions
 const createProject = async () => {
   if (!newProjectName.value.trim()) return;
-  await $fetch('/api/projects', { method: 'POST', body: { name: newProjectName.value } });
-  newProjectName.value = '';
-  showNewProjectModal.value = false;
-  refreshProjects();
+  await withLoading(async () => {
+    await $fetch('/api/projects', { method: 'POST', body: { name: newProjectName.value } });
+    newProjectName.value = '';
+    showNewProjectModal.value = false;
+    refreshProjects();
+  });
 };
+
+const openEditProjectModal = (project: any) => {
+    editProjectName.value = project.name;
+    showEditProjectModal.value = true;
+};
+
+const updateProject = async () => {
+    if (!selectedProjectId.value || !editProjectName.value) return;
+    await withLoading(async () => {
+        try {
+            await $fetch(`/api/projects/${selectedProjectId.value}`, {
+                method: 'PUT',
+                body: { name: editProjectName.value } // Add color if needed
+            });
+            showEditProjectModal.value = false;
+            refreshProjects();
+        } catch (e: any) {
+            alert(e.data?.statusMessage || 'Failed to update project');
+        }
+    });
+};
+
+const deleteProject = (id: number) => {
+    confirmMessage.value = 'Are you sure you want to delete this project? This action cannot be undone.';
+    confirmCallback.value = async () => {
+        await withLoading(async () => {
+            try {
+                await $fetch(`/api/projects/${id}`, { method: 'DELETE' });
+                selectedProjectId.value = null;
+                selectedTeamId.value = null;
+                refreshProjects();
+                showConfirmModal.value = false;
+            } catch (e: any) {
+                alert(e.data?.statusMessage || 'Failed to delete project');
+            }
+        });
+    };
+    showConfirmModal.value = true;
+};
+
+const openEditTeamModal = (team: any) => {
+    editTeamName.value = team.name;
+    showEditTeamModal.value = true;
+};
+
+const updateTeam = async () => {
+    if (!selectedTeamId.value || !editTeamName.value) return;
+    await withLoading(async () => {
+        try {
+            await $fetch(`/api/teams/${selectedTeamId.value}`, {
+                method: 'PUT',
+                body: { name: editTeamName.value }
+            });
+            showEditTeamModal.value = false;
+            refreshTeams();
+        } catch (e: any) {
+            alert(e.data?.statusMessage || 'Failed to update team');
+        }
+    });
+};
+
+const deleteTeam = (id: number) => {
+    confirmMessage.value = 'Are you sure you want to delete this team?';
+    confirmCallback.value = async () => {
+        await withLoading(async () => {
+            try {
+                await $fetch(`/api/teams/${id}`, { method: 'DELETE' });
+                selectedTeamId.value = null;
+                refreshTeams();
+                showConfirmModal.value = false;
+            } catch (e: any) {
+                alert(e.data?.statusMessage || 'Failed to delete team');
+            }
+        });
+    };
+    showConfirmModal.value = true;
+};
+
+const selectedProject = computed(() => projects.value?.find(p => p.id === selectedProjectId.value));
+const selectedTeam = computed(() => teams.value?.find(t => t.id === selectedTeamId.value));
 
 const fetchProjectMembers = async (id: number) => {
   const members = await $fetch(`/api/projects/${id}/members`);
@@ -60,30 +159,39 @@ const openProjectMembersModal = async (id: number) => {
 
 const addProjectMember = async () => {
     if (!newMemberId.value || !selectedProjectId.value) return;
-    try {
-        await $fetch(`/api/projects/${selectedProjectId.value}/members`, {
-            method: 'POST',
-            body: { userId: newMemberId.value }
-        });
-        await fetchProjectMembers(selectedProjectId.value);
-        newMemberId.value = '';
-    } catch (e) {
-        alert(e.data?.statusMessage || 'Failed to add member');
-    }
+    await withLoading(async () => {
+        try {
+            await $fetch(`/api/projects/${selectedProjectId.value}/members`, {
+                method: 'POST',
+                body: { userId: newMemberId.value }
+            });
+            await fetchProjectMembers(selectedProjectId.value!);
+            newMemberId.value = '';
+        } catch (e: any) {
+            alert(e.data?.statusMessage || 'Failed to add member');
+        }
+    });
 };
 
-const removeProjectMember = async (userId: string) => {
+const removeProjectMember = (userId: string) => {
     if (!selectedProjectId.value) return;
-    if (!confirm('Are you sure you want to remove this member?')) return;
-    try {
-        await $fetch(`/api/projects/${selectedProjectId.value}/members`, {
-            method: 'DELETE',
-            body: { userId }
+    
+    confirmMessage.value = 'Are you sure you want to remove this member?';
+    confirmCallback.value = async () => {
+        await withLoading(async () => {
+            try {
+                await $fetch(`/api/projects/${selectedProjectId.value}/members`, {
+                    method: 'DELETE',
+                    body: { userId }
+                });
+                await fetchProjectMembers(selectedProjectId.value!);
+                showConfirmModal.value = false;
+            } catch (e: any) {
+                alert(e.data?.statusMessage || 'Failed to remove member');
+            }
         });
-        await fetchProjectMembers(selectedProjectId.value);
-    } catch (e) {
-        alert(e.data?.statusMessage || 'Failed to remove member');
-    }
+    };
+    showConfirmModal.value = true;
 };
 
 const selectProject = (id: number) => {
@@ -95,10 +203,12 @@ const selectProject = (id: number) => {
 // Team actions
 const createTeam = async () => {
   if (!newTeamName.value.trim() || !selectedProjectId.value) return;
-  await $fetch('/api/teams', { method: 'POST', body: { name: newTeamName.value, project_id: selectedProjectId.value } });
-  newTeamName.value = '';
-  showNewTeamModal.value = false;
-  refreshTeams();
+  await withLoading(async () => {
+      await $fetch('/api/teams', { method: 'POST', body: { name: newTeamName.value, project_id: selectedProjectId.value } });
+      newTeamName.value = '';
+      showNewTeamModal.value = false;
+      refreshTeams();
+  });
 };
 
 const fetchTeamMembers = async (id: number) => {
@@ -113,30 +223,39 @@ const openTeamMembersModal = async (id: number) => {
 
 const addTeamMember = async () => {
     if (!newMemberId.value || !selectedTeamId.value) return;
-    try {
-        await $fetch(`/api/teams/${selectedTeamId.value}/members`, {
-            method: 'POST',
-            body: { userId: newMemberId.value }
-        });
-        await fetchTeamMembers(selectedTeamId.value);
-        newMemberId.value = '';
-    } catch (e) {
-        alert(e.data?.statusMessage || 'Failed to add member');
-    }
+    await withLoading(async () => {
+        try {
+            await $fetch(`/api/teams/${selectedTeamId.value}/members`, {
+                method: 'POST',
+                body: { userId: newMemberId.value }
+            });
+            await fetchTeamMembers(selectedTeamId.value!);
+            newMemberId.value = '';
+        } catch (e: any) {
+            alert(e.data?.statusMessage || 'Failed to add member');
+        }
+    });
 };
 
-const removeTeamMember = async (userId: string) => {
+const removeTeamMember = (userId: string) => {
     if (!selectedTeamId.value) return;
-    if (!confirm('Are you sure you want to remove this member?')) return;
-    try {
-        await $fetch(`/api/teams/${selectedTeamId.value}/members`, {
-            method: 'DELETE',
-            body: { userId }
+
+    confirmMessage.value = 'Are you sure you want to remove this member?';
+    confirmCallback.value = async () => {
+        await withLoading(async () => {
+            try {
+                await $fetch(`/api/teams/${selectedTeamId.value}/members`, {
+                    method: 'DELETE',
+                    body: { userId }
+                });
+                await fetchTeamMembers(selectedTeamId.value!);
+                showConfirmModal.value = false;
+            } catch (e: any) {
+                alert(e.data?.statusMessage || 'Failed to remove member');
+            }
         });
-        await fetchTeamMembers(selectedTeamId.value);
-    } catch (e) {
-        alert(e.data?.statusMessage || 'Failed to remove member');
-    }
+    };
+    showConfirmModal.value = true;
 };
 
 const selectTeam = (id: number) => {
@@ -145,39 +264,45 @@ const selectTeam = (id: number) => {
 };
 
 // Todo actions
+// Todo actions
 const addTodo = async () => {
   if (!newTodoText.value.trim() || !selectedTeamId.value) return;
-  await $fetch('/api/todos', {
-    method: 'POST',
-    body: { 
-      text: newTodoText.value, 
-      assignee: newAssignee.value?.name || newAssignee.value?.email || newAssignee.value, // Handle object or string
-      priority: newPriority.value, 
-      tags: newTags.value, 
-      team_id: selectedTeamId.value 
-    }
+  await withLoading(async () => {
+      await $fetch('/api/todos', {
+        method: 'POST',
+        body: { 
+          text: newTodoText.value, 
+          assignee: newAssignee.value?.name || newAssignee.value?.email || newAssignee.value, // Handle object or string
+          priority: newPriority.value, 
+          tags: newTags.value, 
+          team_id: selectedTeamId.value 
+        }
+      });
+      newTodoText.value = '';
+      newAssignee.value = ''; // Reset
+      newTags.value = '';
+      newPriority.value = 'medium';
+      refreshTodos();
   });
-  newTodoText.value = '';
-  newAssignee.value = ''; // Reset
-  newTags.value = '';
-  newPriority.value = 'medium';
-  refreshTodos();
 };
 
 const updateStatus = async (id: number, newStatus: string) => {
-  await $fetch(`/api/todos/${id}`, { method: 'PATCH', body: { status: newStatus } });
-  refreshTodos();
+  await withLoading(async () => {
+      await $fetch(`/api/todos/${id}`, { method: 'PATCH', body: { status: newStatus } });
+      refreshTodos();
+  });
 };
 
 const deleteTodo = async (id: number) => {
-  await $fetch(`/api/todos/${id}`, { method: 'DELETE' });
-  refreshTodos();
+  await withLoading(async () => {
+      await $fetch(`/api/todos/${id}`, { method: 'DELETE' });
+      refreshTodos();
+  });
 };
 
 const getTodosByStatus = (status: string) => todos.value?.filter((t: any) => (t.status || 'todo') === status) || [];
 const getBadgeColor = (p: string) => ({ high: 'error', medium: 'warning', low: 'success' }[p] || 'neutral');
-const selectedProject = computed(() => projects.value?.find((p: any) => p.id === selectedProjectId.value));
-const selectedTeam = computed(() => teams.value?.find((t: any) => t.id === selectedTeamId.value));
+
 const formattedUsers = computed(() => {
   return (users.value || []).map((u: any) => ({
     ...u,
@@ -195,6 +320,9 @@ const openTeamModal = () => {
 
 <template>
   <div class="app-container">
+    <div v-if="isLoading" class="loading-overlay">
+        <div class="spinner"></div>
+    </div>
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="sidebar-header">
@@ -216,7 +344,13 @@ const openTeamModal = () => {
         <div class="section-header">
           <span>Projects</span>
           <div class="header-actions">
-            <button v-if="selectedProjectId" class="icon-btn" @click.stop="openProjectMembersModal(selectedProjectId)">👥</button>
+            <template v-if="selectedProjectId">
+                <button class="icon-btn" @click.stop="openProjectMembersModal(selectedProjectId)" title="Members">👥</button>
+                <template v-if="selectedProject?.userId === session?.user?.id">
+                    <button class="icon-btn" @click.stop="openEditProjectModal(selectedProject)" title="Edit">✎</button>
+                    <button class="icon-btn text-danger" @click.stop="deleteProject(selectedProjectId)" title="Delete">🗑️</button>
+                </template>
+            </template>
             <button class="add-btn" @click="openProjectModal">+</button>
           </div>
         </div>
@@ -239,7 +373,14 @@ const openTeamModal = () => {
         <div class="section-header">
           <span>Teams</span>
           <div class="header-actions">
-            <button v-if="selectedTeamId" class="icon-btn" @click.stop="openTeamMembersModal(selectedTeamId)">👥</button>
+             <template v-if="selectedTeamId">
+                <button class="icon-btn" @click.stop="openTeamMembersModal(selectedTeamId)" title="Members">👥</button>
+                <!-- Check if current user is owner of the PROJECT the team belongs to -->
+                 <template v-if="selectedProject?.userId === session?.user?.id">
+                    <button class="icon-btn" @click.stop="openEditTeamModal(selectedTeam)" title="Edit">✎</button>
+                    <button class="icon-btn text-danger" @click.stop="deleteTeam(selectedTeamId)" title="Delete">🗑️</button>
+                </template>
+            </template>
             <button class="add-btn" @click="openTeamModal">+</button>
           </div>
         </div>
@@ -292,7 +433,9 @@ const openTeamModal = () => {
             <label>Tags</label>
             <input v-model="newTags" placeholder="e.g. backend, ui" class="form-input" />
           </div>
-          <button class="btn-primary self-end" @click="addTodo">Add Task</button>
+          <button class="btn-primary self-end" @click="addTodo" :disabled="isLoading">
+            {{ isLoading ? 'Adding...' : 'Add Task' }}
+          </button>
         </div>
 
         <!-- Kanban Board -->
@@ -338,8 +481,10 @@ const openTeamModal = () => {
         <h3 class="modal-title">Create New Project</h3>
         <input v-model="newProjectName" placeholder="Project name" class="form-input" autofocus @keyup.enter="createProject" />
         <div class="modal-actions">
-          <button class="btn-ghost" @click="showNewProjectModal = false">Cancel</button>
-          <button class="btn-primary" @click="createProject">Create Project</button>
+          <button class="btn-ghost" @click="showNewProjectModal = false" :disabled="isLoading">Cancel</button>
+          <button class="btn-primary" @click="createProject" :disabled="isLoading">
+            {{ isLoading ? 'Creating...' : 'Create Project' }}
+          </button>
         </div>
       </div>
     </div>
@@ -350,8 +495,10 @@ const openTeamModal = () => {
         <h3 class="modal-title">Create New Team</h3>
         <input v-model="newTeamName" placeholder="Team name (e.g., Mobile Dev, Backend)" class="form-input" autofocus @keyup.enter="createTeam" />
         <div class="modal-actions">
-          <button class="btn-ghost" @click="showNewTeamModal = false">Cancel</button>
-          <button class="btn-primary" @click="createTeam">Create Team</button>
+          <button class="btn-ghost" @click="showNewTeamModal = false" :disabled="isLoading">Cancel</button>
+          <button class="btn-primary" @click="createTeam" :disabled="isLoading">
+             {{ isLoading ? 'Creating...' : 'Create Team' }}
+          </button>
         </div>
       </div>
     </div>
@@ -382,7 +529,9 @@ const openTeamModal = () => {
                         {{ user.label }}
                     </option>
                 </select>
-                <button class="btn-primary" @click="addProjectMember">Add</button>
+                <button class="btn-primary" @click="addProjectMember" :disabled="isLoading">
+                    {{ isLoading ? 'Adding...' : 'Add' }}
+                </button>
             </div>
         </div>
 
@@ -417,12 +566,55 @@ const openTeamModal = () => {
                         {{ user.label }}
                     </option>
                 </select>
-                <button class="btn-primary" @click="addTeamMember">Add</button>
+                <button class="btn-primary" @click="addTeamMember" :disabled="isLoading">
+                    {{ isLoading ? 'Adding...' : 'Add' }}
+                </button>
             </div>
         </div>
 
         <div class="modal-actions mt-6">
           <button class="btn-ghost" @click="showTeamMembersModal = false">Close</button>
+        </div>
+      </div>
+    </div>
+    <!-- Custom Modal: Edit Project -->
+    <div v-if="showEditProjectModal" class="modal-overlay" @click.self="showEditProjectModal = false">
+      <div class="modal-content">
+        <h3 class="modal-title">Edit Project</h3>
+        <input v-model="editProjectName" placeholder="Project name" class="form-input" autofocus @keyup.enter="updateProject" />
+        <div class="modal-actions">
+          <button class="btn-ghost" @click="showEditProjectModal = false" :disabled="isLoading">Cancel</button>
+          <button class="btn-primary" @click="updateProject" :disabled="isLoading">
+            {{ isLoading ? 'Saving...' : 'Save Changes' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Custom Modal: Edit Team -->
+    <div v-if="showEditTeamModal" class="modal-overlay" @click.self="showEditTeamModal = false">
+      <div class="modal-content">
+        <h3 class="modal-title">Edit Team</h3>
+        <input v-model="editTeamName" placeholder="Team name" class="form-input" autofocus @keyup.enter="updateTeam" />
+        <div class="modal-actions">
+          <button class="btn-ghost" @click="showEditTeamModal = false" :disabled="isLoading">Cancel</button>
+          <button class="btn-primary" @click="updateTeam" :disabled="isLoading">
+             {{ isLoading ? 'Saving...' : 'Save Changes' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirmation Modal -->
+    <div v-if="showConfirmModal" class="modal-overlay" @click.self="showConfirmModal = false">
+      <div class="modal-content">
+        <h3 class="modal-title text-danger">Confirm Action</h3>
+        <p class="mb-6 text-slate-300">{{ confirmMessage }}</p>
+        <div class="modal-actions">
+          <button class="btn-ghost" @click="showConfirmModal = false" :disabled="isLoading">Cancel</button>
+          <button class="btn-danger" @click="confirmCallback?.()" :disabled="isLoading">
+            {{ isLoading ? 'Processing...' : 'Confirm' }}
+          </button>
         </div>
       </div>
     </div>
@@ -941,5 +1133,48 @@ const openTeamModal = () => {
   display: flex;
   gap: 0.5rem;
   align-items: center;
+}
+
+.text-danger { color: #f87171; }
+.btn-danger {
+  padding: 0.75rem 1.5rem;
+  background: #dc2626;
+  border: none;
+  border-radius: 0.5rem;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.btn-danger:hover { background: #ef4444; }
+.text-slate-300 { color: #cbd5e1; }
+.mb-6 { margin-bottom: 1.5rem; }
+
+.loading-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+}
+
+.spinner {
+    width: 40px;
+    height: 40px;
+    border: 4px solid rgba(255, 255, 255, 0.3);
+    border-radius: 50%;
+    border-top-color: #6366f1;
+    animation: spin 1s ease-in-out infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+button:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
 }
 </style>

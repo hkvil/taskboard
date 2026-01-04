@@ -3,15 +3,10 @@ import GithubProvider from 'next-auth/providers/github'
 import GoogleProvider from 'next-auth/providers/google'
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import { PrismaClient } from '@prisma/client'
-import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
 
-console.log('GoogleProvider import:', GoogleProvider)
-console.log('GoogleProvider.default:', GoogleProvider.default)
+// ... existing code ...
 
-const db = new PrismaBetterSqlite3({
-    url: 'file:todos.db'
-})
-const prisma = new PrismaClient({ adapter: db })
+const prisma = new PrismaClient()
 
 export default NuxtAuthHandler({
     adapter: PrismaAdapter(prisma) as any,
